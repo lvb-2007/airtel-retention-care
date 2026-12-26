@@ -40,6 +40,6 @@ CREATE TABLE tickets (
 CREATE TABLE monthly_usage (
     subscriber_id TEXT NOT NULL REFERENCES subscribers(subscriber_id),
     month         TEXT NOT NULL,
-    usage_gb      REAL NOT NULL,
+    data_gb       REAL NOT NULL,
     PRIMARY KEY (subscriber_id, month)
 );

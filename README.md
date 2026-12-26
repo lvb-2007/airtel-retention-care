@@ -51,3 +51,18 @@ The three most damaging findings are duplicates, missing or invalid tenure, and 
 ### A-2. Imputation trade-off
 
 I imputed `monthly_charges_inr` with the median within `plan_id`. On 200 hidden charges the mean absolute errors were 50.25 for `plan_median`, 194.38 for `global_mean` and 187.15 for `global_median`. Choosing a global statistic instead would have cost about 137 to 144 rupees per imputed subscriber, because charges depend strongly on the plan. The global median would be the better choice if `plan_id` were unreliable or if some plans had too few rows for a stable median, since a plan-level median from a handful of rows is noisy.
+
+
+## Part B: Relational Layer and SQL Answers
+
+### B-1. Engine choice and UNION vs UNION ALL
+
+For a nightly job on 100 million rows I would use DuckDB. It is columnar and vectorised, runs window functions like q07 and q08 in parallel, and can spill to disk, whereas SQLite is a single-threaded row store and pandas needs the whole table in memory plus sorted copies. My measured seconds were q07: SQLite [x], pandas [x], DuckDB [x] and q08: SQLite [x], pandas [x], DuckDB [x], but they come from a table of only a few thousand rows, so they mostly show start-up and conversion overhead and say little about 100 million rows. In q05, UNION ALL returns 1,501 and UNION returns 1,261 because the 240 subscribers who raised both a billing and a router ticket appear on both sides (1,501 = 1,261 + 240). UNION removes those repeats and is right when counting distinct people. UNION ALL keeps every row, is cheaper because it skips the de-duplication, and is right when the sides cannot overlap or each row must be kept.
+
+### B-2. What each constraint prevented
+
+- **fk_unknown_plan:** blocks a subscriber on a plan that does not exist (a typo or retired plan). Without it, an inner join to `plans` would silently drop that subscriber and plan-level counts and churn rates would be wrong.
+- **pk_duplicate:** blocks loading S0001 twice. Without it, one person would be counted twice, their churn would be double-counted, joins would fan out, and the same subscriber could land in both the train and test sets.
+- **unique_phone:** blocks two ids sharing one phone number, which usually means one customer registered twice. Without it, ticket history would be split across ids and the same person could be contacted twice.
+- **not_null_name:** blocks a subscriber with no name. Without it, NULLs would flow through string functions and LIKE filters and silently drop rows, and the care assistant could not address the customer.
+- **fk_unknown_subscriber:** blocks a ticket for S9999, who does not exist. Without it, ticket totals would exceed what the subscriber table can account for, and those tickets would never reach `tickets_90d` in the feature table.

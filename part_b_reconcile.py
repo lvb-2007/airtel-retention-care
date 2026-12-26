@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 TOL = 0.01 + 1e-9
-CAT = "category"  # name of the ticket category column
+CAT = "category"
 
 
 def connect():
@@ -97,21 +97,19 @@ def p_q07(subs):
 
 def p_q08(usage):
     u = usage.sort_values(["subscriber_id", "month"]).copy()
-    g = u.groupby("subscriber_id")["usage_gb"]
+    g = u.groupby("subscriber_id")["data_gb"]
     u["usage_sep_gb"] = g.shift(1)
     u["avg3"] = g.rolling(3, min_periods=1).mean().reset_index(level=0, drop=True)
     last = u[u["month"] == u["month"].max()].copy()
     sep = last["usage_sep_gb"].replace(0, np.nan)
-    last["usage_change_pct"] = (100.0 * (last["usage_gb"] - sep) / sep).round(2)
+    last["usage_change_pct"] = (100.0 * (last["data_gb"] - sep) / sep).round(2)
     last["usage_3m_avg_gb"] = last["avg3"].round(2)
-    last = last.rename(columns={"usage_gb": "usage_oct_gb"})
+    last = last.rename(columns={"data_gb": "usage_oct_gb"})
     return last[["subscriber_id", "usage_oct_gb", "usage_sep_gb",
                  "usage_change_pct", "usage_3m_avg_gb"]].reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- duckdb
-# DuckDB finds a DataFrame by the name of a variable in the calling function,
-# so each query lives in a function whose parameter has the table's name.
 def d_q07(subs):
     return duckdb.sql("""
         SELECT * FROM (
@@ -128,10 +126,10 @@ def d_q07(subs):
 def d_q08(usage):
     return duckdb.sql("""
         WITH w AS (
-            SELECT subscriber_id, month, usage_gb AS usage_oct_gb,
-                   LAG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month) AS usage_sep_gb,
-                   AVG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month
-                                       ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS avg3
+            SELECT subscriber_id, month, data_gb AS usage_oct_gb,
+                   LAG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month) AS usage_sep_gb,
+                   AVG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month
+                                      ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS avg3
             FROM usage)
         SELECT subscriber_id, usage_oct_gb, usage_sep_gb,
                ROUND(100.0 * (usage_oct_gb - usage_sep_gb) / NULLIF(usage_sep_gb, 0), 2) AS usage_change_pct,
@@ -170,13 +168,11 @@ def main():
     pd.DataFrame(recon, columns=["query", "engine", "rows_sql", "rows_other", "match"]).to_csv(
         "outputs/sql_pandas_reconciliation.csv", index=False)
 
-    # q01 without LIMIT/OFFSET
     unpaged = re.sub(r"\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$", "", Q["q01_filter"], flags=re.I)
     n = con.execute(f"SELECT COUNT(*) FROM ({unpaged})").fetchone()[0]
     with open("outputs/q01_unpaged_rows.txt", "w") as f:
         f.write(f"{n}\n")
 
-    # engine timings for q07 and q08
     timing = []
     jobs = (
         ("q07", "q07_top_per_city", lambda: p_q07(subs), lambda: d_q07(subs)),

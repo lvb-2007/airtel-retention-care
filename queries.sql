@@ -84,10 +84,10 @@ ORDER BY city, row_num;
 -- name: q08_usage_trend
 WITH w AS (
     SELECT subscriber_id, month,
-           usage_gb AS usage_oct_gb,
-           LAG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month) AS usage_sep_gb,
-           AVG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month
-                               ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS avg3
+           data_gb AS usage_oct_gb,
+           LAG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month) AS usage_sep_gb,
+           AVG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month
+                              ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS avg3
     FROM monthly_usage
 )
 SELECT subscriber_id, usage_oct_gb, usage_sep_gb,
@@ -113,10 +113,10 @@ high_tickets AS (
 ),
 usage_trend AS (
     SELECT subscriber_id, month,
-           ROUND(100.0 * (usage_gb - LAG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month))
-                 / NULLIF(LAG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month), 0), 2) AS usage_change_pct,
-           ROUND(AVG(usage_gb) OVER (PARTITION BY subscriber_id ORDER BY month
-                                     ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS usage_3m_avg_gb
+           ROUND(100.0 * (data_gb - LAG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month))
+                 / NULLIF(LAG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month), 0), 2) AS usage_change_pct,
+           ROUND(AVG(data_gb) OVER (PARTITION BY subscriber_id ORDER BY month
+                                    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS usage_3m_avg_gb
     FROM monthly_usage
 )
 SELECT s.subscriber_id, p.line, s.contract, s.tenure_months, s.monthly_charges_inr,
