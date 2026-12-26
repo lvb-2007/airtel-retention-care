@@ -57,7 +57,7 @@ I imputed `monthly_charges_inr` with the median within `plan_id`. On 200 hidden 
 
 ### B-1. Engine choice and UNION vs UNION ALL
 
-For a nightly job on 100 million rows I would use DuckDB. It is columnar and vectorised, runs window functions like q07 and q08 in parallel, and can spill to disk, whereas SQLite is a single-threaded row store and pandas needs the whole table in memory plus sorted copies. My measured seconds were q07: SQLite [x], pandas [x], DuckDB [x] and q08: SQLite [x], pandas [x], DuckDB [x], but they come from a table of only a few thousand rows, so they mostly show start-up and conversion overhead and say little about 100 million rows. In q05, UNION ALL returns 1,501 and UNION returns 1,261 because the 240 subscribers who raised both a billing and a router ticket appear on both sides (1,501 = 1,261 + 240). UNION removes those repeats and is right when counting distinct people. UNION ALL keeps every row, is cheaper because it skips the de-duplication, and is right when the sides cannot overlap or each row must be kept.
+For a nightly job on 100 million rows I would use DuckDB. It is columnar and vectorised, runs window functions like q07 and q08 in parallel, and can spill to disk, whereas SQLite is a single-threaded row store and pandas needs the whole table in memory plus sorted copies. My measured seconds were q07: SQLite 0.0086, pandas 0.0035, DuckDB 0.0035 and q08: SQLite 0.0313, pandas 0.0306, DuckDB 0.0231, but they come from a table of only a few thousand rows, so they mostly show start-up and conversion overhead and say little about 100 million rows. In q05, UNION ALL returns 1,501 and UNION returns 1,261 because the 240 subscribers who raised both a billing and a router ticket appear on both sides (1,501 = 1,261 + 240). UNION removes those repeats and is right when counting distinct people. UNION ALL keeps every row, is cheaper because it skips the de-duplication, and is right when the sides cannot overlap or each row must be kept.
 
 ### B-2. What each constraint prevented
 
@@ -66,3 +66,28 @@ For a nightly job on 100 million rows I would use DuckDB. It is columnar and vec
 - **unique_phone:** blocks two ids sharing one phone number, which usually means one customer registered twice. Without it, ticket history would be split across ids and the same person could be contacted twice.
 - **not_null_name:** blocks a subscriber with no name. Without it, NULLs would flow through string functions and LIKE filters and silently drop rows, and the care assistant could not address the customer.
 - **fk_unknown_subscriber:** blocks a ticket for S9999, who does not exist. Without it, ticket totals would exceed what the subscriber table can account for, and those tickets would never reach `tickets_90d` in the feature table.
+
+
+## Part C: Statistical Evidence
+
+### C-1. The five tests
+
+- **T1 (one-sample t).** H0: mean resolution time is 24 hours. H1: it is not 24. One sample is compared with a fixed promise, so a one-sample test fits. *Decision: reject H0. Tickets take about 26.1 hours on average, and that gap is too large to be chance.*
+- **T2 (two-sample t, weekday vs weekend).** H0: equal mean resolution time. H1: the means differ. These are two independent groups of tickets, so a two-sample test is right, not a paired one. *Decision: fail to reject H0. We cannot show that weekend tickets are handled differently.*
+- **T3 (paired t, hours before vs after).** H0: the mean difference is 0. H1: it is not 0. The same 30 agents are measured twice, so the data are paired and the test works on each agent's difference. *Decision: reject H0. Agents' resolution hours changed between the two periods, so the change is real.*
+- **T4 (one-way ANOVA, four metros).** H0: all four cities have the same mean. H1: at least one differs. There are more than two groups, so running several two-group tests would inflate false alarms. *Decision: reject H0. At least one city is slower, and Hyderabad stands out.*
+- **T5 (chi-square independence, city vs channel).** H0: channel mix does not depend on city. H1: it does. Both variables are categories, so we compare a table of counts rather than means. *Decision: reject H0. Customers in different cities use different channels.*
+
+### C-2. Error rates and the cost of more tickets
+
+At a true mean of 24 hours (H0 true) the measured Type I error rate was 0.0685 with 40 tickets and 0.0555 with 160, close to the nominal 5% and nearer to it at the larger size. At a true mean of 28 hours the power (1 minus the Type II error rate) was 0.26 with 40 tickets and 0.8915 with 160. Moving from 40 to 160 tickets per study means reviewing 120 extra tickets per study, a fourfold workload, and it raises the chance of detecting a four-hour slowdown from about one in four to nearly nine in ten.
+
+### C-3. Charts
+
+- **City bar chart.** Audience: care managers deciding where to add staff. Message: Hyderabad is slowest at about 30 hours on average. A bar chart with a zero baseline fits because the viewer compares one mean across a few categories.
+- **Resolution histogram.** Audience: the care head who set the quick-resolution promise. Message: the median ticket takes 21.9 hours but a long tail runs far beyond it. A histogram fits because the message is about the shape of one numeric distribution.
+- **Correlation heatmap.** Audience: the data science team choosing model features. Message: the strongest pairwise correlation between features is 0.82 . A heatmap fits because it shows every pair at once and highlights redundant features.
+
+### C-4. Choosing an outlier rule
+
+I would send tickets above the IQR 1.5 fence for manual review, which flags 160 tickets, about 4.6% of closed tickets. The stricter IQR 3.0 rule sends only 34 and would miss 126 tickets that are clearly slow, so slow cases would go unreviewed. The looser IQR 1.0 rule sends 254, adding 94 more reviews for tickets that are only moderately slow. The z-score rule at 3 flags 64, because the long tail inflates the standard deviation and hides moderately slow tickets; the IQR rule suits this skewed data better.
