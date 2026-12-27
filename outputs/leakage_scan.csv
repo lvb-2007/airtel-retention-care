@@ -1,0 +1,12 @@
+feature,single_feature_auc,flagged
+tenure_months,0.639,False
+monthly_charges_inr,0.683,False
+support_calls_30d,0.664,False
+autopay,0.557,False
+tickets_90d,0.706,False
+avg_resolution_hours,0.515,False
+high_priority_tickets,0.598,False
+usage_change_pct,0.723,False
+usage_3m_avg_gb,0.602,False
+retention_offer_declined,0.923,True
+cancellation_reason,1.0,True

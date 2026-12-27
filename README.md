@@ -91,3 +91,26 @@ At a true mean of 24 hours (H0 true) the measured Type I error rate was 0.0685 w
 ### C-4. Choosing an outlier rule
 
 I would send tickets above the IQR 1.5 fence for manual review, which flags 160 tickets, about 4.6% of closed tickets. The stricter IQR 3.0 rule sends only 34 and would miss 126 tickets that are clearly slow, so slow cases would go unreviewed. The looser IQR 1.0 rule sends 254, adding 94 more reviews for tickets that are only moderately slow. The z-score rule at 3 flags 64, because the long tail inflates the standard deviation and hides moderately slow tickets; the IQR rule suits this skewed data better.
+
+
+## Part D: Churn Model, Leakage Check and Outreach Threshold
+
+### D-1. Leaks
+
+`cancellation_reason` (single-feature AUC 1.000) is only filled in when a subscriber has already cancelled, so it records the outcome itself and does not exist at the moment we would predict. `retention_offer_declined` (AUC 0.923) records the reply to a retention offer, which is only made to a subscriber who is already leaving, so it is decided after the churn signal rather than before it. With both in the model the test AUC rises from about 0.86 to about 1.00 and one coefficient dwarfs all the others, which is the signature of leakage. A single production check that would catch this early is an automatic single-feature AUC scan on every candidate column, alerting at 0.90 or higher, together with a check that each column's value is available before the prediction time.
+
+### D-2. Which model to ship
+
+I would ship the logistic regression. It has the highest cross-validated AUC (0.878), and its train accuracy (0.902) is close to its cross-validated accuracy, so it is not overfitting. I rejected `dt_entropy` because its train accuracy is 1.000 while its cross-validated AUC is only 0.671, a clear sign of memorising the training rows, and `rf_100` because it also fits the training rows perfectly (1.000) yet its cross-validated AUC (0.851) is still below the logistic regression's two-standard-deviation range. `gb_lr0.1` (AUC 0.870) is the closest rival and its range overlaps the logistic regression's, so it cannot be called worse. The cost of my pick is that a linear model cannot capture interactions between features, so it may miss patterns that boosting finds; in return it is fast, easy to explain through its coefficients, and has the lowest overfitting risk.
+
+### D-3. Handling imbalance
+
+I would ship `class_weight="balanced"`. It raises recall from 0.348 to 0.758 and F1 from 0.455 to 0.500, so far more of the real churners land on the call list, and it needs no synthetic rows. SMOTE gives almost the same result (recall 0.742, F1 0.498) with extra machinery. The cost is accuracy, which drops from 0.885 to 0.791, and precision, which drops from 0.657 to 0.373, so many more subscribers are contacted who would have stayed, and each wasted contact costs INR 500.
+
+### D-4. Threshold by money
+
+The net-value threshold is 0.30 with a net value of about INR 27,160 on the 478 test subscribers. The F1-optimal threshold is 0.25 and nets about INR 26,700, so choosing by F1 loses about INR 460. If the contact cost doubled to INR 1,000, the net value of each row falls by INR 500 per contact, and the best threshold moves up to the top of the grid, 0.70, with about INR 8,880. The best threshold is therefore at or beyond the edge of what we tested, and the grid would need to be extended above 0.70 to find the true optimum.
+
+### D-5. Reading the coefficients
+
+First, `usage_change_pct` has the largest negative coefficient (−0.94), so falling usage signals churn: flag subscribers whose usage dropped and contact them before they leave. Second, `contract_one-year` (−0.43) and `contract_two-year` (−0.56) are negative, so offer month-to-month subscribers a discount to move to a longer contract. The coefficients do not prove causation: they describe associations in past data, so a subscriber on a two-year contract may be loyal for other reasons, and pushing someone onto a longer contract is not guaranteed to reduce their churn.
